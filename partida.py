@@ -56,14 +56,17 @@ def jogar(op, nivel):
             segurando = True
             if pos in bloqueadas:
                 pass                         # botão desabilitado: ignora
-            elif alternativas[pos] == correta:
+            else:
+                telas.destacar_alternativa(pos, alternativas)
+                time.sleep_ms(55)
+            if pos not in bloqueadas and alternativas[pos] == correta:
                 placar.registrar_acerto()
                 hardware.alerta_acerto()
                 print("ACERTOU | acertos: %d | erros: %d | restam %d s" % (placar.acertos, placar.erros, seg))
                 equacao, correta, alternativas = nova_questao(op, nivel)
                 bloqueadas = set()
                 telas.desenhar_questao(equacao, alternativas, bloqueadas, seg)
-            else:
+            elif pos not in bloqueadas:
                 placar.registrar_erro()
                 bloqueadas.add(pos)
                 penalidade_ms += config.PENALIDADE_S * 1000

@@ -15,6 +15,8 @@ DURACAO_BEEP_MS = 400       # duração do apito no erro
 FREQ_ACERTO_HZ = 1500       # tom do buzzer no acerto (agudo e curto)
 DURACAO_ACERTO_MS = 150     # duração do apito no acerto
 
+FATOR_TOM_MUSICA = 0.50     # reduz as frequências das músicas
+
 PASSOS_PROXIMIDADE = 4      # quão longe os distratores podem ficar (calibrar nos testes)
 
 # ---------------------------------------------------------------------------
@@ -49,7 +51,8 @@ MENU_OPERACOES = {
 }
 # Menu de dificuldade (tela "Escolha a dificuldade"): botão -> índice em NIVEIS.
 # O botão de baixo (BT4) é o "voltar" (seta), por isso não aparece aqui.
-# O nível EXPERIENTE (índice 3) continua definido abaixo, mas fica fora do menu.
+# O nível EXPERIENTE (índice 3) continua definido abaixo, mas fica fora do menu
+# porque o fluxograma tem só 3 dificuldades e o BT4 é o voltar.
 MENU_NIVEIS = {
     "esquerda": 0,      # BT2 - Fácil
     "cima": 1,          # BT1 - Médio

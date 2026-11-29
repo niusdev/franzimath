@@ -7,6 +7,7 @@
 import math
 import framebuf
 import config
+import menu_imagens
 from hardware import oled
 
 BRANCO = 1
@@ -25,6 +26,74 @@ Y_EQUACAO = 28
 TEMPO_X, TEMPO_Y = 14, 15           # cronômetro (ampulheta + segundos)
 AVANCO = 8                          # largura de cada letra (fonte 8x8)
 AVANCO_GIRADO = 7                   # letra girada: um pouco mais junta, cabe mais texto
+
+# Guarda o ultimo quadro enviado ao OLED. Assim, quando apenas uma oval muda,
+# transmitimos somente a pequena regiao alterada em vez dos 1024 bytes da tela.
+_ultimo_quadro_oled = None
+
+def _mostrar_completo():
+    """Envia a tela inteira e sincroniza a copia usada na proxima atualizacao."""
+    global _ultimo_quadro_oled
+    oled.show()
+    _ultimo_quadro_oled = bytes(oled.buffer)
+
+def _enviar_regiao(x0, page0, x1, page1):
+    """Envia colunas/paginas alteradas, compatível com drivers SSD1306 comuns."""
+    if hasattr(oled, "show_region"):
+        oled.show_region(x0, page0 * 8, x1 - x0 + 1, (page1 - page0 + 1) * 8)
+        return
+
+    # Compatibilidade com o driver SSD1306 padrão usado na Franzininho.
+    # O buffer do SSD1306 é organizado em páginas de 8 pixels.
+    if hasattr(oled, "write_cmd") and hasattr(oled, "write_data"):
+        oled.write_cmd(0x21)  # SET_COLUMN_ADDR
+        oled.write_cmd(x0)
+        oled.write_cmd(x1)
+        oled.write_cmd(0x22)  # SET_PAGE_ADDR
+        oled.write_cmd(page0)
+        oled.write_cmd(page1)
+        dados = bytearray()
+        for pagina in range(page0, page1 + 1):
+            inicio = pagina * config.LARGURA + x0
+            fim = pagina * config.LARGURA + x1 + 1
+            dados.extend(oled.buffer[inicio:fim])
+        oled.write_data(dados)
+        return
+
+    # Ultimo recurso para drivers que não exponham a escrita por região.
+    oled.show()
+
+
+def _mostrar_diferencas():
+    """Atualiza somente o retângulo que mudou desde o último quadro enviado."""
+    global _ultimo_quadro_oled
+    atual = bytes(oled.buffer)
+    anterior = _ultimo_quadro_oled
+    if anterior is None or len(anterior) != len(atual):
+        _mostrar_completo()
+        return
+    if atual == anterior:
+        return
+
+    x0 = config.LARGURA
+    x1 = -1
+    page0 = (config.ALTURA + 7) // 8
+    page1 = -1
+    largura = config.LARGURA
+    for indice in range(len(atual)):
+        if atual[indice] != anterior[indice]:
+            pagina, coluna = divmod(indice, largura)
+            if coluna < x0:
+                x0 = coluna
+            if coluna > x1:
+                x1 = coluna
+            if pagina < page0:
+                page0 = pagina
+            if pagina > page1:
+                page1 = pagina
+
+    _enviar_regiao(x0, page0, x1, page1)
+    _ultimo_quadro_oled = atual
 
 # --- pequenas imagens (# = pixel aceso) ------------------------------------
 AMPULHETA = (
@@ -81,6 +150,11 @@ def _texto(alvo, s, x, y, cor=BRANCO, avanco=AVANCO):
             alvo.text(base, x, y, cor)
             for dx, dy in MARCAS[tipo]:
                 alvo.pixel(x + dx, y + dy, cor)
+        elif ch == "÷":
+            # Glifo de divisão 8x8: dois pontos e traço horizontal.
+            alvo.fill_rect(x + 3, y + 0, 2, 2, cor)
+            alvo.fill_rect(x + 1, y + 3, 6, 2, cor)
+            alvo.fill_rect(x + 3, y + 6, 2, 2, cor)
         else:
             alvo.text(ch, x, y, cor)
         x += avanco
@@ -129,9 +203,11 @@ def _imagem(linhas, x, y, cor):
 def _simbolo(op, cx, cy, cor, r=5):
     """Símbolo da operação (+ - x /) centrado em (cx, cy), com raio r."""
     if op == "x":
-        for i in range(-r, r + 1):
-            oled.fill_rect(cx + i, cy + i, 2, 2, cor)
-            oled.fill_rect(cx + i, cy - i, 2, 2, cor)
+        # X compacto, com pontas um pouco mais longas e traços grossos.
+        alcance = max(2, r - 2)
+        for i in range(-alcance, alcance + 1):
+            oled.fill_rect(cx + i, cy + i, 3, 3, cor)
+            oled.fill_rect(cx + i, cy - i, 3, 3, cor)
         return
     oled.fill_rect(cx - r, cy - 1, 2 * r + 1, 3, cor)          # traço horizontal
     if op == "+":
@@ -142,15 +218,23 @@ def _simbolo(op, cx, cy, cor, r=5):
 
 
 # --- ovais dos botões -------------------------------------------------------
-def _oval_cima(n):
-    """Oval de cima para um texto de n letras. Retorna nada; texto vai em y=2."""
-    rx = max(OVAL_H_MIN, int(6.3 * n) + 2)
-    oled.ellipse(CX, 0, rx, OVAL_H_ALTURA, BRANCO, True)
+def _desenhar_oval(cx, cy, rx, ry, invertida=False):
+    """Desenha oval normal ou invertida, mantendo borda branca de 1 pixel."""
+    oled.ellipse(cx, cy, rx, ry, BRANCO, True)
+    if invertida:
+        # A oval preta interna deixa apenas um arco branco fino ao redor.
+        oled.ellipse(cx, cy, max(1, rx - 1), max(1, ry - 1), PRETO, True)
 
 
-def _oval_baixo(n):
+def _oval_cima(n, invertida=False):
+    """Oval de cima para um texto de n letras. Texto vai em y=2."""
     rx = max(OVAL_H_MIN, int(6.3 * n) + 2)
-    oled.ellipse(CX, config.ALTURA - 1, rx, OVAL_H_ALTURA, BRANCO, True)
+    _desenhar_oval(CX, 0, rx, OVAL_H_ALTURA, invertida)
+
+
+def _oval_baixo(n, invertida=False):
+    rx = max(OVAL_H_MIN, int(6.3 * n) + 2)
+    _desenhar_oval(CX, config.ALTURA - 1, rx, OVAL_H_ALTURA, invertida)
 
 
 def _rx_lateral(n):
@@ -160,31 +244,35 @@ def _rx_lateral(n):
     return max(OVAL_V_MIN, int(9 / s) + 1)
 
 
-def _lateral_esquerda(texto):
+def _lateral_esquerda(texto, invertida=False):
     n = len(texto)
-    oled.ellipse(0, CY, _rx_lateral(n), OVAL_V_ALTURA, BRANCO, True)
-    _texto_girado(texto, 1, CY - (AVANCO_GIRADO * n + 1) // 2, "ccw", PRETO)
+    _desenhar_oval(0, CY, _rx_lateral(n), OVAL_V_ALTURA, invertida)
+    _texto_girado(texto, 1, CY - (AVANCO_GIRADO * n + 1) // 2,
+                  "ccw", BRANCO if invertida else PRETO)
 
 
-def _lateral_direita(texto):
+def _lateral_direita(texto, invertida=False):
     n = len(texto)
-    oled.ellipse(config.LARGURA - 1, CY, _rx_lateral(n), OVAL_V_ALTURA, BRANCO, True)
-    _texto_girado(texto, config.LARGURA - 9, CY - (AVANCO_GIRADO * n + 1) // 2, "cw", PRETO)
+    _desenhar_oval(config.LARGURA - 1, CY, _rx_lateral(n), OVAL_V_ALTURA, invertida)
+    _texto_girado(texto, config.LARGURA - 9, CY - (AVANCO_GIRADO * n + 1) // 2,
+                  "cw", BRANCO if invertida else PRETO)
 
 
-def _texto_cima(texto):
-    _oval_cima(len(texto))
-    _texto(oled, texto, x_centro(texto), Y_TEXTO_CIMA, PRETO)
+def _texto_cima(texto, invertida=False):
+    _oval_cima(len(texto), invertida)
+    _texto(oled, texto, x_centro(texto), Y_TEXTO_CIMA,
+           BRANCO if invertida else PRETO)
 
 
-def _texto_baixo(texto):
-    _oval_baixo(len(texto))
-    _texto(oled, texto, x_centro(texto), Y_TEXTO_BAIXO, PRETO)
+def _texto_baixo(texto, invertida=False):
+    _oval_baixo(len(texto), invertida)
+    _texto(oled, texto, x_centro(texto), Y_TEXTO_BAIXO,
+           BRANCO if invertida else PRETO)
 
 
-def _botao_voltar():
-    oled.ellipse(CX, config.ALTURA - 1, 22, OVAL_H_ALTURA, BRANCO, True)
-    _imagem(SETA_VOLTAR, CX - 7, 53, PRETO)
+def _botao_voltar(invertida=False):
+    _desenhar_oval(CX, config.ALTURA - 1, 22, OVAL_H_ALTURA, invertida)
+    _imagem(SETA_VOLTAR, CX - 7, 53, BRANCO if invertida else PRETO)
 
 
 def _linhas_centro(linhas, y):
@@ -192,6 +280,18 @@ def _linhas_centro(linhas, y):
         _texto(oled, linha, x_centro(linha), y, BRANCO)
         y += 12
 
+
+# Imagens do menu inicial: dois framebuffers 128x64 pré-carregados.
+# Os bytes de menu_imagens têm o bit 0 como pixel mais à esquerda, que no
+# MicroPython é o formato MONO_HMSB (MONO_HLSB seria o contrário e embaralha a imagem).
+_FB_MENU_COM_PROMPT = framebuf.FrameBuffer(
+    bytearray(menu_imagens.LOGO_COM_PROMPT),
+    config.LARGURA, config.ALTURA, framebuf.MONO_HMSB
+)
+_FB_MENU_SEM_PROMPT = framebuf.FrameBuffer(
+    bytearray(menu_imagens.LOGO_SEM_PROMPT),
+    config.LARGURA, config.ALTURA, framebuf.MONO_HMSB
+)
 
 # --- telas ------------------------------------------------------------------
 def _icone_operacao(op, x, y):
@@ -202,19 +302,12 @@ def _icone_operacao(op, x, y):
     _simbolo(op, x + 7, y + 7, PRETO, 4)
 
 
-def tela_inicial():
-    """Menu do jogo (título)."""
+def tela_inicial(mostrar_prompt=True):
+    """Mostra uma das duas artes monocromáticas do menu inicial."""
     oled.fill(0)
-    _texto_ampliado("Franzi", 0, 2, 2)
-    _icone_operacao("+", 96, 2)
-    _icone_operacao("-", 112, 2)
-    _texto_ampliado("Math", 32, 22, 2)
-    _icone_operacao("x", 96, 22)
-    _icone_operacao("/", 112, 22)
-    for texto, y in (("Aperte qualquer", 46), ("botão", 55)):
-        _texto(oled, texto, x_centro(texto), y)
-    oled.show()
-
+    imagem = _FB_MENU_COM_PROMPT if mostrar_prompt else _FB_MENU_SEM_PROMPT
+    oled.blit(imagem, 0, 0)
+    _mostrar_completo()
 
 def tela_operacoes():
     """Escolha da operação: cada símbolo fica na posição do seu botão."""
@@ -229,7 +322,7 @@ def tela_operacoes():
     oled.ellipse(config.LARGURA - 1, CY, OVAL_V_MIN + 1, OVAL_V_ALTURA, BRANCO, True)
     _simbolo(m["direita"], config.LARGURA - 6, CY, PRETO)
     _linhas_centro(("Escolha a", "operação"), 22)
-    oled.show()
+    _mostrar_completo()
 
 
 def tela_niveis():
@@ -242,7 +335,7 @@ def tela_niveis():
     _lateral_direita(rotulo("direita"))
     _botao_voltar()
     _linhas_centro(("Escolha a", "dificuldade"), 22)
-    oled.show()
+    _mostrar_completo()
 
 
 def _desenhar_cronometro(segundos):
@@ -254,7 +347,7 @@ def desenhar_tempo(segundos):
     """Atualiza só o cronômetro (ampulheta e segundos)."""
     oled.fill_rect(TEMPO_X, TEMPO_Y, 26, 8, 0)
     _desenhar_cronometro(segundos)
-    oled.show()
+    _mostrar_diferencas()
 
 
 def desenhar_questao(equacao, alternativas, bloqueadas, segundos):
@@ -265,13 +358,66 @@ def desenhar_questao(equacao, alternativas, bloqueadas, segundos):
     def texto(pos):
         return "X" if pos in bloqueadas else str(alternativas[pos])
 
-    _texto_cima(texto("cima"))
-    _texto_baixo(texto("baixo"))
-    _lateral_esquerda(texto("esquerda"))
-    _lateral_direita(texto("direita"))
-    oled.text(equacao, x_centro(equacao), Y_EQUACAO)
+    _texto_cima(texto("cima"), "cima" in bloqueadas)
+    _texto_baixo(texto("baixo"), "baixo" in bloqueadas)
+    _lateral_esquerda(texto("esquerda"), "esquerda" in bloqueadas)
+    _lateral_direita(texto("direita"), "direita" in bloqueadas)
+    equacao_visual = equacao.replace("/", "÷")
+    _texto(oled, equacao_visual, x_centro(equacao_visual), Y_EQUACAO)
     _desenhar_cronometro(segundos)
-    oled.show()
+    _mostrar_diferencas()
+
+
+
+def destacar_operacao(pos):
+    """Inverte somente a oval da operação que acabou de ser selecionada."""
+    m = config.MENU_OPERACOES
+    if pos == "cima":
+        _desenhar_oval(CX, 0, OVAL_H_MIN, OVAL_H_ALTURA, True)
+        _simbolo(m[pos], CX, 6, BRANCO)
+    elif pos == "baixo":
+        _desenhar_oval(CX, config.ALTURA - 1, OVAL_H_MIN, OVAL_H_ALTURA, True)
+        _simbolo(m[pos], CX, 57, BRANCO)
+    elif pos == "esquerda":
+        _desenhar_oval(0, CY, OVAL_V_MIN + 1, OVAL_V_ALTURA, True)
+        _simbolo(m[pos], 5, CY, BRANCO)
+    elif pos == "direita":
+        _desenhar_oval(config.LARGURA - 1, CY, OVAL_V_MIN + 1, OVAL_V_ALTURA, True)
+        _simbolo(m[pos], config.LARGURA - 6, CY, BRANCO)
+    _mostrar_diferencas()
+
+
+def destacar_nivel(pos):
+    """Inverte a oval da dificuldade (ou a seta de voltar) selecionada."""
+    m = config.MENU_NIVEIS
+    if pos == "baixo":
+        _botao_voltar(True)
+    elif pos == "cima":
+        _texto_cima(config.NIVEIS[m[pos]]["rotulo"], True)
+    elif pos == "esquerda":
+        _lateral_esquerda(config.NIVEIS[m[pos]]["rotulo"], True)
+    elif pos == "direita":
+        _lateral_direita(config.NIVEIS[m[pos]]["rotulo"], True)
+    _mostrar_diferencas()
+
+def destacar_alternativa(pos, alternativas):
+    """Inverte brevemente a alternativa escolhida, sem acrescentar X."""
+    valor = str(alternativas[pos])
+    if pos == "cima":
+        _texto_cima(valor, True)
+    elif pos == "baixo":
+        _texto_baixo(valor, True)
+    elif pos == "esquerda":
+        _lateral_esquerda(valor, True)
+    elif pos == "direita":
+        _lateral_direita(valor, True)
+    _mostrar_diferencas()
+
+
+def destacar_voltar():
+    """Inverte a oval com a seta de voltar na tela de resultados."""
+    _botao_voltar(True)
+    _mostrar_diferencas()
 
 
 def tela_relatorio(placar):
@@ -285,4 +431,4 @@ def tela_relatorio(placar):
     classe = placar.classificacao()
     _texto(oled, classe, 0, 34, PRETO)
     _botao_voltar()
-    oled.show()
+    _mostrar_completo()
