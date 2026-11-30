@@ -10,13 +10,13 @@ Desenvolvido no **Instituto Federal de Educação, Ciência e Tecnologia do Cear
 
 * **Contexto Escolar:** Atende à necessidade de recursos didáticos autônomos e institucionais frente às restrições de uso de smartphones nas escolas (Lei nº 15.100/2025) e à ausência de laboratórios de informática universais.
 * **Alinhamento à BNCC:** Foca no reforço e na automatização do cálculo mental correspondentes às habilidades **EF04MA03** (adição e subtração), **EF04MA04** e **EF05MA08** (multiplicação e divisão).
-* **Mecânica Lúdica (Design Centrado no Usuário):** Ciclos rápidos de **60 segundos**, progressão gradual em **4 níveis de dificuldade**, alternativas numericamente próximas (para evitar chutes por estimativa grosseira) e **feedback imediato** (visual e sonoro).
+* **Mecânica Lúdica (Design Centrado no Usuário):** Ciclos rápidos de **60 segundos**, progressão gradual em **3 níveis de dificuldade**, alternativas numericamente próximas (para evitar chutes por estimativa grosseira) e pensadas para análise de erro e **feedback imediato** (visual e sonoro).
 
 ---
 
 ## ⚙️ Funcionalidades e Regras do Jogo
 
-1. **Seleção Personalizada:** Antes da partida, o jogador escolhe uma das **4 operações** ($+$, $-$, $\times$, $\div$) e um dos **4 níveis de dificuldade** (*Fácil*, *Médio*, *Difícil* e *Experiente*).
+1. **Seleção Personalizada:** Antes da partida, o jogador escolhe uma das **4 operações** ($+$, $-$, $\times$, $\div$) e um dos **3 níveis de dificuldade** (*Fácil*, *Médio* e *Difícil*).
 2. **Desafio Cronometrado (1 Minuto):** O jogador deve resolver o maior número possível de questões dentro de 60 segundos.
 3. **Sistema de Tentativas e Penalidades:**
    * Cada questão apresenta **4 alternativas distintas e próximas**, mapeadas diretamente nos 4 botões físicos da placa.
@@ -143,4 +143,5 @@ graph TD
 ## 📄 Licença e Autoria
 
 * **Instituição:** Instituto Federal de Educação, Ciência e Tecnologia do Ceará (IFCE) – Campus Tianguá.
+* **Autores**: Vinícius Damascena, Emmanuel Bezerra e Igor Ferreira.
 * **Natureza:** Projeto técnico-acadêmico de código aberto voltado à replicabilidade em escolas públicas e ambientes educacionais.
