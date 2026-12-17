@@ -21,7 +21,7 @@ Desenvolvido no **Instituto Federal de Educação, Ciência e Tecnologia do Cear
 3. **Sistema de Tentativas e Penalidades:**
    * Cada questão apresenta **4 alternativas distintas e próximas**, mapeadas diretamente nos 4 botões físicos da placa.
    * **Acerto:** Sinalização positiva (LED RGB + efeito sonoro), incremento de pontuação e avanço imediato para a próxima questão.
-   * **Erro:** Sinalização sonora no buzzer, **subtração de 5 segundos** no cronômetro e **bloqueio da alternativa incorreta**, permitindo novas tentativas na mesma questão até acertar ou o tempo acabar.
+   * **Erro:** Sinalização sonora (no buzzer) e no LED RGB, **subtração de 5 segundos** no cronômetro e **bloqueio da alternativa incorreta**, permitindo novas tentativas na mesma questão até acertar ou o tempo acabar.
 4. **Resumo e Classificação Qualitativa:** Ao zerar o cronômetro, o sistema exibe o total de acertos, erros, pontuação final e uma classificação motivacional (*"Precisa melhorar"*, *"Regular"*, *"Bom"* ou *"Muito bom"*), permitindo iniciar uma nova partida sem reiniciar a placa.
 
 ---
